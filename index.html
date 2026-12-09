@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SCHWARZSCHILD // WebGPU Geodesic Telemetry</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="viewport" aria-label="Schwarzschild ブラックホール WebGPU 描画領域"></canvas>
+
+      <!-- 左上: 観測テレメトリ HUD -->
+      <aside id="telemetry-hud" class="hud-telemetry" aria-label="テレメトリ">
+        <div class="hud-header">
+          <span class="hud-dot" aria-hidden="true"></span>
+          <span class="hud-title">SCHWARZSCHILD // ORBIT TABLE</span>
+        </div>
+        <dl class="telemetry-grid">
+          <div class="telemetry-row">
+            <dt>FPS</dt>
+            <dd id="tel-fps">--.-</dd>
+          </div>
+          <div class="telemetry-row">
+            <dt>FRAME</dt>
+            <dd id="tel-frame-ms">--.- ms</dd>
+          </div>
+          <div class="telemetry-row">
+            <dt>RES</dt>
+            <dd id="tel-res">--- × ---</dd>
+          </div>
+          <div class="telemetry-row">
+            <dt>DIST r₀</dt>
+            <dd id="tel-r0">--.-- r_s</dd>
+          </div>
+        </dl>
+      </aside>
+
+      <!-- 右上: パラメータ調整パネル -->
+      <aside id="control-panel" class="control-panel" aria-label="観測パラメータ">
+        <div class="panel-header">
+          <span class="panel-title">OPTICS &amp; METRIC</span>
+          <div class="panel-actions">
+            <button id="btn-reset" type="button" class="btn-ghost" title="カメラリセット (R)">
+              RESET [R]
+            </button>
+            <button id="btn-toggle-panel" type="button" class="btn-ghost" title="パネル切替 (H)">
+              HIDE [H]
+            </button>
+          </div>
+        </div>
+
+        <div id="panel-body" class="panel-body">
+          <div class="control-group">
+            <div class="control-label-row">
+              <label for="input-fov">FOV</label>
+              <output id="val-fov" class="mono-value">50°</output>
+            </div>
+            <input id="input-fov" type="range" min="20" max="100" step="1" value="50" />
+          </div>
+
+          <div class="control-group">
+            <div class="control-label-row">
+              <label for="input-disk-in">DISK INNER r_in</label>
+              <output id="val-disk-in" class="mono-value">3.00 r_s</output>
+            </div>
+            <input id="input-disk-in" type="range" min="1.5" max="10.0" step="0.1" value="3.0" />
+          </div>
+
+          <div class="control-group">
+            <div class="control-label-row">
+              <label for="input-disk-out">DISK OUTER r_out</label>
+              <output id="val-disk-out" class="mono-value">8.00 r_s</output>
+            </div>
+            <input id="input-disk-out" type="range" min="4.0" max="20.0" step="0.1" value="8.0" />
+          </div>
+
+          <div class="control-group">
+            <div class="control-label-row">
+              <label for="input-max-res">INTERNAL RES MAX</label>
+              <output id="val-max-res" class="mono-value">320 px</output>
+            </div>
+            <input id="input-max-res" type="range" min="128" max="1024" step="16" value="320" />
+          </div>
+
+          <div class="control-row">
+            <span class="control-label">SCALE FILTER</span>
+            <div class="segmented" role="group" aria-label="拡大フィルタ">
+              <button id="btn-filter-nearest" type="button" class="seg-btn is-active" data-filter="nearest">
+                NEAREST
+              </button>
+              <button id="btn-filter-linear" type="button" class="seg-btn" data-filter="linear">
+                LINEAR
+              </button>
+            </div>
+          </div>
+
+          <div class="control-row">
+            <span class="control-label">CELESTIAL GRID</span>
+            <button id="btn-toggle-grid" type="button" class="toggle-btn is-active" aria-pressed="true">
+              ON
+            </button>
+          </div>
+
+          <p class="panel-hint">DRAG: ORBIT · SCROLL: r₀ ZOOM · R: RESET · H: HUD</p>
+        </div>
+      </aside>
+
+      <!-- パネル非表示時の再表示ボタン -->
+      <button id="btn-show-panel" type="button" class="btn-restore-hud is-hidden" title="パネル表示 (H)">
+        HUD [H]
+      </button>
+
+      <!-- WebGPU 非対応・初期化失敗時のフォールバック案内 -->
+      <section id="webgpu-fallback" class="fallback-overlay is-hidden" role="alert">
+        <div class="fallback-card">
+          <p class="fallback-tag">SYSTEM // WEBGPU UNAVAILABLE</p>
+          <h1 id="fallback-title">WebGPU を初期化できませんでした</h1>
+          <p id="fallback-message" class="fallback-message"></p>
+          <ul class="fallback-checklist">
+            <li>Google Chrome / Microsoft Edge などの WebGPU 対応ブラウザをご利用ください。</li>
+            <li>ハードウェアアクセラレーションが有効になっているかご確認ください。</li>
+            <li>Linux 環境では Vulkan / WebGPU フラグが必要な場合があります。</li>
+          </ul>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
