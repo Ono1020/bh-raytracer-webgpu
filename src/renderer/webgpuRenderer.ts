@@ -91,62 +91,15 @@ export class WebGPURenderer {
   private constructor(
     device: GPUDevice,
     context: GPUCanvasContext,
-    format: GPUTextureFormat,
+    computePipeline: GPUComputePipeline,
+    raytracePipeline: GPURenderPipeline,
+    blitPipeline: GPURenderPipeline,
   ) {
     this.device = device;
     this.context = context;
-
-    const tableModule = device.createShaderModule({
-      label: 'orbitTable.wgsl',
-      code: orbitTableShaderCode,
-    });
-    const raytraceModule = device.createShaderModule({
-      label: 'raytrace.wgsl',
-      code: raytraceShaderCode,
-    });
-    const blitModule = device.createShaderModule({
-      label: 'blit.wgsl',
-      code: blitShaderCode,
-    });
-
-    this.computePipeline = device.createComputePipeline({
-      label: 'OrbitTableComputePipeline',
-      layout: 'auto',
-      compute: {
-        module: tableModule,
-        entryPoint: 'main',
-      },
-    });
-
-    this.raytracePipeline = device.createRenderPipeline({
-      label: 'RaytraceOffscreenPipeline',
-      layout: 'auto',
-      vertex: {
-        module: raytraceModule,
-        entryPoint: 'vsMain',
-      },
-      fragment: {
-        module: raytraceModule,
-        entryPoint: 'fsMain',
-        targets: [{ format: 'rgba8unorm' }],
-      },
-      primitive: { topology: 'triangle-list' },
-    });
-
-    this.blitPipeline = device.createRenderPipeline({
-      label: 'BlitPresentPipeline',
-      layout: 'auto',
-      vertex: {
-        module: blitModule,
-        entryPoint: 'vsMain',
-      },
-      fragment: {
-        module: blitModule,
-        entryPoint: 'fsMain',
-        targets: [{ format }],
-      },
-      primitive: { topology: 'triangle-list' },
-    });
+    this.computePipeline = computePipeline;
+    this.raytracePipeline = raytracePipeline;
+    this.blitPipeline = blitPipeline;
 
     this.tableUniformBuffer = device.createBuffer({
       label: 'TableParamsUniform',
@@ -256,6 +209,10 @@ export class WebGPURenderer {
       }
     });
 
+    device.addEventListener('uncapturederror', (ev) => {
+      console.error('[WebGPU uncapturederror]', ev.error);
+    });
+
     const context = canvas.getContext('webgpu');
     if (!context) {
       throw new WebGPUInitError(
@@ -271,7 +228,66 @@ export class WebGPURenderer {
       alphaMode: 'opaque',
     });
 
-    return new WebGPURenderer(device, context, format);
+    const tableModule = device.createShaderModule({
+      label: 'orbitTable.wgsl',
+      code: orbitTableShaderCode,
+    });
+    const raytraceModule = device.createShaderModule({
+      label: 'raytrace.wgsl',
+      code: raytraceShaderCode,
+    });
+    const blitModule = device.createShaderModule({
+      label: 'blit.wgsl',
+      code: blitShaderCode,
+    });
+
+    // メインスレッドのUIフリーズを防ぐため非同期パイプライン作成を使用する
+    const [computePipeline, raytracePipeline, blitPipeline] = await Promise.all([
+      device.createComputePipelineAsync({
+        label: 'OrbitTableComputePipeline',
+        layout: 'auto',
+        compute: {
+          module: tableModule,
+          entryPoint: 'main',
+        },
+      }),
+      device.createRenderPipelineAsync({
+        label: 'RaytraceOffscreenPipeline',
+        layout: 'auto',
+        vertex: {
+          module: raytraceModule,
+          entryPoint: 'vsMain',
+        },
+        fragment: {
+          module: raytraceModule,
+          entryPoint: 'fsMain',
+          targets: [{ format: 'rgba8unorm' }],
+        },
+        primitive: { topology: 'triangle-list' },
+      }),
+      device.createRenderPipelineAsync({
+        label: 'BlitPresentPipeline',
+        layout: 'auto',
+        vertex: {
+          module: blitModule,
+          entryPoint: 'vsMain',
+        },
+        fragment: {
+          module: blitModule,
+          entryPoint: 'fsMain',
+          targets: [{ format }],
+        },
+        primitive: { topology: 'triangle-list' },
+      }),
+    ]);
+
+    return new WebGPURenderer(
+      device,
+      context,
+      computePipeline,
+      raytracePipeline,
+      blitPipeline,
+    );
   }
 
   public markOrbitTableDirty(): void {

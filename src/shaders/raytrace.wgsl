@@ -305,16 +305,12 @@ struct PlanetHit {
 };
 
 // 曲がった光線軌道 u(φ) に対する簡易惑星の球体交差判定（複数惑星対応）
+// 探索ループの負荷を抑えるため、代表エントリ (nearEntry, nearHeader) に対して交差を判定する。
 fn checkPlanetIntersection(
   eR: vec3<f32>,
   ePhi: vec3<f32>,
-  entry0: u32,
-  entry1: u32,
-  h0: OrbitHeader,
-  h1: OrbitHeader,
-  sameOutcome: bool,
-  nearestIs0: bool,
-  weight: f32,
+  nearEntry: u32,
+  nearHeader: OrbitHeader,
   maxPhiLimit: f32,
 ) -> PlanetHit {
   let planetCount = min(params.sceneFlags.y, 4u);
@@ -344,9 +340,12 @@ fn checkPlanetIntersection(
     let cPhi = dot(center, ePhi);
     let rho = length(vec2<f32>(cR, cPhi));
 
-    var phiC = atan2(cPhi, cR);
-    if (phiC < 0.0) {
-      phiC = phiC + TWO_PI;
+    var phiC = 0.0;
+    if (rho > 1e-6) {
+      phiC = atan2(cPhi, cR);
+      if (phiC < 0.0) {
+        phiC = phiC + TWO_PI;
+      }
     }
     let dPhiHalf = select(asin(clamp(rSlice / max(rho, 1e-6), 0.0, 1.0)), PI, rho <= rSlice);
 
@@ -360,7 +359,7 @@ fn checkPlanetIntersection(
         continue;
       }
 
-      let numSteps: u32 = 16u;
+      let numSteps: u32 = 12u;
       let stepPhi = (phiHi - phiLo) / f32(numSteps);
       var prevPhi = phiLo;
       var foundHit = false;
@@ -368,7 +367,7 @@ fn checkPlanetIntersection(
 
       for (var s: u32 = 0u; s <= numSteps; s = s + 1u) {
         let curPhi = phiLo + f32(s) * stepPhi;
-        let uVal = evalOrbitU(curPhi, entry0, entry1, h0, h1, sameOutcome, nearestIs0, weight);
+        let uVal = sampleU(nearEntry, curPhi, nearHeader);
         if (uVal <= 1e-6) {
           prevPhi = curPhi;
           continue;
@@ -382,12 +381,12 @@ fn checkPlanetIntersection(
           if (s == 0u) {
             hitPhi = curPhi;
           } else {
-            // 外側 (a) と内側 (b) の間で 5 回二分法して精密な球面交点を求める
+            // 外側 (a) と内側 (b) の間で 4 回二分法して精密な球面交点を求める
             var a = prevPhi;
             var b = curPhi;
-            for (var it: u32 = 0u; it < 5u; it = it + 1u) {
+            for (var it: u32 = 0u; it < 4u; it = it + 1u) {
               let mid = 0.5 * (a + b);
-              let uMid = evalOrbitU(mid, entry0, entry1, h0, h1, sameOutcome, nearestIs0, weight);
+              let uMid = sampleU(nearEntry, mid, nearHeader);
               if (uMid <= 1e-6) {
                 a = mid;
               } else {
@@ -410,11 +409,13 @@ fn checkPlanetIntersection(
       }
 
       if (foundHit && hitPhi < bestPhi) {
-        let uHit = evalOrbitU(hitPhi, entry0, entry1, h0, h1, sameOutcome, nearestIs0, weight);
+        let uHit = sampleU(nearEntry, hitPhi, nearHeader);
         if (uHit > 1e-6) {
           let rHit = 1.0 / uHit;
           let pHit = rHit * (cos(hitPhi) * eR + sin(hitPhi) * ePhi);
-          let nHit = normalize(pHit - center);
+          let diff = pHit - center;
+          let diffLen = length(diff);
+          let nHit = select(eR, diff / max(diffLen, 1e-6), diffLen > 1e-6);
 
           // アニメ調 2 階調セルシェーディング + 軌道接線リムライト
           let lightDir = normalize(-pHit * 0.75 + vec3<f32>(0.45, 0.30, 0.50));
@@ -422,16 +423,17 @@ fn checkPlanetIntersection(
           let lit = step(0.12, ndotl);
           var shaded = mix(baseCol * 0.34, baseCol * 1.08, lit);
 
-          // 交点での軌道接線ベクトルを視線方向として使い、回り込み像でも自然なリムを出す
           let phiPrev = max(0.0, hitPhi - 1e-3);
-          let uPrev = evalOrbitU(phiPrev, entry0, entry1, h0, h1, sameOutcome, nearestIs0, weight);
+          let uPrev = sampleU(nearEntry, phiPrev, nearHeader);
           if (uPrev > 1e-6) {
             let pPrev = (1.0 / uPrev) * (cos(phiPrev) * eR + sin(phiPrev) * ePhi);
-            let rayTangent = normalize(pHit - pPrev);
-            let viewDir = -rayTangent;
-            let fresnel = 1.0 - max(0.0, dot(nHit, viewDir));
-            let rim = step(0.66, fresnel);
-            shaded = mix(shaded, vec3<f32>(0.88, 0.96, 1.0), rim * 0.72);
+            let tangentDiff = pHit - pPrev;
+            if (length(tangentDiff) > 1e-6) {
+              let viewDir = -normalize(tangentDiff);
+              let fresnel = 1.0 - max(0.0, dot(nHit, viewDir));
+              let rim = step(0.66, fresnel);
+              shaded = mix(shaded, vec3<f32>(0.88, 0.96, 1.0), rim * 0.72);
+            }
           }
 
           bestHit = true;
@@ -472,18 +474,14 @@ fn evalCageLineAlpha(p: vec3<f32>, camPos: vec3<f32>, pixelAng: f32) -> f32 {
 }
 
 // 有限距離 3D 立方体ケージとの交差判定（奥→手前 back-to-front の順で合成する）
+// スカラー変数で交点保持しローカル配列スピルを回避、単一代表エントリでバッファ参照を半減する。
 fn applyCageOverlay(
   baseColor: vec3<f32>,
   eR: vec3<f32>,
   ePhi: vec3<f32>,
   camPos: vec3<f32>,
-  entry0: u32,
-  entry1: u32,
-  h0: OrbitHeader,
-  h1: OrbitHeader,
-  sameOutcome: bool,
-  nearestIs0: bool,
-  weight: f32,
+  nearEntry: u32,
+  nearHeader: OrbitHeader,
   phiLimit: f32,
   pixelAng: f32,
 ) -> vec3<f32> {
@@ -491,16 +489,21 @@ fn applyCageOverlay(
     return baseColor;
   }
 
-  let numSteps: u32 = 64u;
+  let numSteps: u32 = 28u;
   let dPhi = (phiLimit - 1e-4) / f32(numSteps);
 
-  var hitPhis = array<f32, 2>(0.0, 0.0);
-  var hitCols = array<vec3<f32>, 2>(vec3<f32>(0.0), vec3<f32>(0.0));
-  var hitAlphas = array<f32, 2>(0.0, 0.0);
-  var hitCount: u32 = 0u;
+  var hasHit0 = false;
+  var hit0Phi = 0.0;
+  var hit0Col = vec3<f32>(0.0);
+  var hit0Alpha = 0.0;
+
+  var hasHit1 = false;
+  var hit1Phi = 0.0;
+  var hit1Col = vec3<f32>(0.0);
+  var hit1Alpha = 0.0;
 
   var prevPhi = 1e-4;
-  let uInit = evalOrbitU(prevPhi, entry0, entry1, h0, h1, sameOutcome, nearestIs0, weight);
+  let uInit = sampleU(nearEntry, prevPhi, nearHeader);
   var prevF = 1.0;
   if (uInit > 1e-6) {
     let pInit = (1.0 / uInit) * (cos(prevPhi) * eR + sin(prevPhi) * ePhi);
@@ -509,26 +512,26 @@ fn applyCageOverlay(
 
   for (var s: u32 = 1u; s <= numSteps; s = s + 1u) {
     let curPhi = 1e-4 + f32(s) * dPhi;
-    let uCur = evalOrbitU(curPhi, entry0, entry1, h0, h1, sameOutcome, nearestIs0, weight);
+    let uCur = sampleU(nearEntry, curPhi, nearHeader);
     var curF = 100.0;
     if (uCur > 1e-6) {
       let pCur = (1.0 / uCur) * (cos(curPhi) * eR + sin(curPhi) * ePhi);
       curF = max(abs(pCur.x), max(abs(pCur.y), abs(pCur.z))) - CAGE_HALF;
     }
 
-    if ((prevF <= 0.0 && curF > 0.0) || (prevF >= 0.0 && curF < 0.0)) {
+    if ((prevF < 0.0) != (curF < 0.0)) {
       var a = prevPhi;
       var b = curPhi;
       var fa = prevF;
-      for (var it: u32 = 0u; it < 5u; it = it + 1u) {
+      for (var it: u32 = 0u; it < 4u; it = it + 1u) {
         let mid = 0.5 * (a + b);
-        let uMid = evalOrbitU(mid, entry0, entry1, h0, h1, sameOutcome, nearestIs0, weight);
+        let uMid = sampleU(nearEntry, mid, nearHeader);
         var fMid = 100.0;
         if (uMid > 1e-6) {
           let pMid = (1.0 / uMid) * (cos(mid) * eR + sin(mid) * ePhi);
           fMid = max(abs(pMid.x), max(abs(pMid.y), abs(pMid.z))) - CAGE_HALF;
         }
-        if ((fa <= 0.0 && fMid <= 0.0) || (fa >= 0.0 && fMid >= 0.0)) {
+        if ((fa < 0.0) == (fMid < 0.0)) {
           a = mid;
           fa = fMid;
         } else {
@@ -537,17 +540,25 @@ fn applyCageOverlay(
       }
 
       let hitPhi = 0.5 * (a + b);
-      let uHit = evalOrbitU(hitPhi, entry0, entry1, h0, h1, sameOutcome, nearestIs0, weight);
+      let uHit = sampleU(nearEntry, hitPhi, nearHeader);
       if (uHit > 1e-6) {
         let pHit = (1.0 / uHit) * (cos(hitPhi) * eR + sin(hitPhi) * ePhi);
         let alpha = evalCageLineAlpha(pHit, camPos, pixelAng);
-        if (alpha > 0.01 && hitCount < 2u) {
-          // 手前面ほど明るく、奥面ほどやや抑えたシアン白にして遠近感を強調
+        if (alpha > 0.01) {
           let nearness = clamp(1.0 - length(pHit - camPos) / 42.0, 0.35, 1.0);
-          hitPhis[hitCount] = hitPhi;
-          hitCols[hitCount] = vec3<f32>(0.72, 0.88, 1.0) * (0.55 + 0.45 * nearness);
-          hitAlphas[hitCount] = alpha * (0.45 + 0.40 * nearness);
-          hitCount = hitCount + 1u;
+          let col = vec3<f32>(0.72, 0.88, 1.0) * (0.55 + 0.45 * nearness);
+          let aBlend = alpha * (0.45 + 0.40 * nearness);
+          if (!hasHit0) {
+            hasHit0 = true;
+            hit0Phi = hitPhi;
+            hit0Col = col;
+            hit0Alpha = aBlend;
+          } else if (!hasHit1) {
+            hasHit1 = true;
+            hit1Phi = hitPhi;
+            hit1Col = col;
+            hit1Alpha = aBlend;
+          }
         }
       }
     }
@@ -558,15 +569,15 @@ fn applyCageOverlay(
 
   // 必ず奥の交点 (大きい phi) → 手前の交点 (小さい phi) の順で合成する
   var result = baseColor;
-  if (hitCount == 1u) {
-    result = mix(result, hitCols[0], hitAlphas[0]);
-  } else if (hitCount == 2u) {
-    if (hitPhis[0] >= hitPhis[1]) {
-      result = mix(result, hitCols[0], hitAlphas[0]);
-      result = mix(result, hitCols[1], hitAlphas[1]);
+  if (hasHit0 && !hasHit1) {
+    result = mix(result, hit0Col, hit0Alpha);
+  } else if (hasHit0 && hasHit1) {
+    if (hit0Phi >= hit1Phi) {
+      result = mix(result, hit0Col, hit0Alpha);
+      result = mix(result, hit1Col, hit1Alpha);
     } else {
-      result = mix(result, hitCols[1], hitAlphas[1]);
-      result = mix(result, hitCols[0], hitAlphas[0]);
+      result = mix(result, hit1Col, hit1Alpha);
+      result = mix(result, hit0Col, hit0Alpha);
     }
   }
   return result;
@@ -663,18 +674,19 @@ fn traceRay(uv: vec2<f32>) -> vec3<f32> {
     phiEndEff,
   );
 
+  let nearEntry = select(entry1, entry0, nearestIs0);
+  var nearHeader = h1;
+  if (nearestIs0) {
+    nearHeader = h0;
+  }
+
   // 2. 簡易惑星との交差判定（円盤より手前の φ のみを探索）
   let planetLimit = select(phiEndEff, min(phiEndEff, diskHit.phiHit), diskHit.hit);
   let planetHit = checkPlanetIntersection(
     eR,
     ePhi,
-    entry0,
-    entry1,
-    h0,
-    h1,
-    sameOutcome,
-    nearestIs0,
-    weight,
+    nearEntry,
+    nearHeader,
     planetLimit,
   );
 
@@ -704,13 +716,8 @@ fn traceRay(uv: vec2<f32>) -> vec3<f32> {
       eR,
       ePhi,
       camPos,
-      entry0,
-      entry1,
-      h0,
-      h1,
-      sameOutcome,
-      nearestIs0,
-      weight,
+      nearEntry,
+      nearHeader,
       min(phiEndEff, opaquePhi),
       pixelAng,
     );
@@ -721,23 +728,26 @@ fn traceRay(uv: vec2<f32>) -> vec3<f32> {
 
 @fragment
 fn fsMain(in: VertexOut) -> @location(0) vec4<f32> {
-  let aaCount = params.tableAndFlags.w;
+  // 1 ループに統合して traceRay() の 7 重インライン展開を防ぐ
+  let aaCount = clamp(params.tableAndFlags.w, 1u, 4u);
   let invRes = params.resolutionAndInv.zw;
 
-  if (aaCount == 2u) {
-    let c0 = traceRay(in.uv + vec2<f32>(-0.25, -0.25) * invRes);
-    let c1 = traceRay(in.uv + vec2<f32>(0.25, 0.25) * invRes);
-    return vec4<f32>((c0 + c1) * 0.5, 1.0);
+  var offsets = array<vec2<f32>, 4>(
+    vec2<f32>(-0.375, -0.125),
+    vec2<f32>(0.125, -0.375),
+    vec2<f32>(0.375, 0.125),
+    vec2<f32>(-0.125, 0.375),
+  );
+  if (aaCount == 1u) {
+    offsets[0] = vec2<f32>(0.0, 0.0);
+  } else if (aaCount == 2u) {
+    offsets[0] = vec2<f32>(-0.25, -0.25);
+    offsets[1] = vec2<f32>(0.25, 0.25);
   }
 
-  if (aaCount >= 4u) {
-    // 4x 回転グリッドスーパーサンプリング (RGSS)
-    let c0 = traceRay(in.uv + vec2<f32>(-0.375, -0.125) * invRes);
-    let c1 = traceRay(in.uv + vec2<f32>(0.125, -0.375) * invRes);
-    let c2 = traceRay(in.uv + vec2<f32>(0.375, 0.125) * invRes);
-    let c3 = traceRay(in.uv + vec2<f32>(-0.125, 0.375) * invRes);
-    return vec4<f32>((c0 + c1 + c2 + c3) * 0.25, 1.0);
+  var accum = vec3<f32>(0.0);
+  for (var s: u32 = 0u; s < aaCount; s = s + 1u) {
+    accum = accum + traceRay(in.uv + offsets[s] * invRes);
   }
-
-  return vec4<f32>(traceRay(in.uv), 1.0);
+  return vec4<f32>(accum / f32(aaCount), 1.0);
 }
