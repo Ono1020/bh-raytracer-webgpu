@@ -7,6 +7,7 @@ import {
   RS,
 } from '../src/physics/constants';
 import {
+  checkPlanetPlaneIntersectionCPU,
   computeEquatorialCrossings,
   computeRayImpactParams,
   integrateSingleOrbitCPU,
@@ -80,5 +81,19 @@ describe('orbitReference physics', () => {
     const dot =
       (vEsc[0] * rayDir[0] + vEsc[1] * rayDir[1] + vEsc[2] * rayDir[2]) / rawLen;
     expect(dot).toBeGreaterThan(0.98);
+  });
+
+  it('checkPlanetPlaneIntersectionCPU は軌道面外の球を棄却し、面内の球でスライス半径を返す', () => {
+    const eR = [1, 0, 0] as const;
+    const ePhi = [0, 1, 0] as const; // 軌道面は z = 0
+
+    const miss = checkPlanetPlaneIntersectionCPU(eR, ePhi, [10, 0, 3], 1.2);
+    expect(miss.intersectsPlane).toBe(false);
+
+    const hit = checkPlanetPlaneIntersectionCPU(eR, ePhi, [-10, 2, 0.6], 1.0);
+    expect(hit.intersectsPlane).toBe(true);
+    expect(hit.sliceRadius).toBeCloseTo(0.8, 6);
+    expect(hit.centerR).toBeCloseTo(-10, 6);
+    expect(hit.centerPhi).toBeCloseTo(2, 6);
   });
 });

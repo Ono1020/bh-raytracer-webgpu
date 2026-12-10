@@ -277,3 +277,30 @@ export function integrateSingleOrbitCPU(
     steps,
   };
 }
+
+/**
+ * 惑星球と軌道面の交差判定用 CPU リファレンス（軌道面法線による O(1) 棄却およびスライス円）。
+ */
+export function checkPlanetPlaneIntersectionCPU(
+  eR: Vec3,
+  ePhi: Vec3,
+  center: Vec3,
+  radius: number,
+): { intersectsPlane: boolean; sliceRadius: number; centerR: number; centerPhi: number } {
+  const nOrbRaw: Vec3 = [
+    eR[1] * ePhi[2] - eR[2] * ePhi[1],
+    eR[2] * ePhi[0] - eR[0] * ePhi[2],
+    eR[0] * ePhi[1] - eR[1] * ePhi[0],
+  ];
+  const nOrb = normalize(nOrbRaw);
+  const dPerp = dot(center, nOrb);
+  if (Math.abs(dPerp) >= radius) {
+    return { intersectsPlane: false, sliceRadius: 0, centerR: 0, centerPhi: 0 };
+  }
+  return {
+    intersectsPlane: true,
+    sliceRadius: Math.sqrt(Math.max(0, radius * radius - dPerp * dPerp)),
+    centerR: dot(center, eR),
+    centerPhi: dot(center, ePhi),
+  };
+}

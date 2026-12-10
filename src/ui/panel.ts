@@ -1,4 +1,4 @@
-import type { AppParams, FilterMode } from '../state/appState';
+import type { AAMode, AppParams, FilterMode, GridMode } from '../state/appState';
 
 export interface PanelCallbacks {
   onParamsChange: (
@@ -45,7 +45,25 @@ export class ControlPanelView {
 
   private readonly filterNearestBtn: HTMLButtonElement;
   private readonly filterLinearBtn: HTMLButtonElement;
-  private readonly toggleGridBtn: HTMLButtonElement;
+
+  private readonly aaOffBtn: HTMLButtonElement;
+  private readonly aaFxaaBtn: HTMLButtonElement;
+  private readonly aa2xBtn: HTMLButtonElement;
+  private readonly aa4xBtn: HTMLButtonElement;
+
+  private readonly gridOffBtn: HTMLButtonElement;
+  private readonly gridCageBtn: HTMLButtonElement;
+  private readonly gridCubeBtn: HTMLButtonElement;
+
+  private readonly toggleStarsBtn: HTMLButtonElement;
+  private readonly togglePlanetBtn: HTMLButtonElement;
+  private readonly planetControlsEl: HTMLElement;
+  private readonly planetAngleInput: HTMLInputElement;
+  private readonly planetAngleValue: HTMLOutputElement;
+  private readonly planetDistInput: HTMLInputElement;
+  private readonly planetDistValue: HTMLOutputElement;
+  private readonly planetRadiusInput: HTMLInputElement;
+  private readonly planetRadiusValue: HTMLOutputElement;
 
   private readonly telFps: HTMLElement;
   private readonly telFrameMs: HTMLElement;
@@ -69,7 +87,25 @@ export class ControlPanelView {
 
     this.filterNearestBtn = requireElement<HTMLButtonElement>('btn-filter-nearest');
     this.filterLinearBtn = requireElement<HTMLButtonElement>('btn-filter-linear');
-    this.toggleGridBtn = requireElement<HTMLButtonElement>('btn-toggle-grid');
+
+    this.aaOffBtn = requireElement<HTMLButtonElement>('btn-aa-off');
+    this.aaFxaaBtn = requireElement<HTMLButtonElement>('btn-aa-fxaa');
+    this.aa2xBtn = requireElement<HTMLButtonElement>('btn-aa-2x');
+    this.aa4xBtn = requireElement<HTMLButtonElement>('btn-aa-4x');
+
+    this.gridOffBtn = requireElement<HTMLButtonElement>('btn-grid-off');
+    this.gridCageBtn = requireElement<HTMLButtonElement>('btn-grid-cage');
+    this.gridCubeBtn = requireElement<HTMLButtonElement>('btn-grid-cube');
+
+    this.toggleStarsBtn = requireElement<HTMLButtonElement>('btn-toggle-stars');
+    this.togglePlanetBtn = requireElement<HTMLButtonElement>('btn-toggle-planet');
+    this.planetControlsEl = requireElement('planet-controls');
+    this.planetAngleInput = requireElement<HTMLInputElement>('input-planet-angle');
+    this.planetAngleValue = requireElement<HTMLOutputElement>('val-planet-angle');
+    this.planetDistInput = requireElement<HTMLInputElement>('input-planet-dist');
+    this.planetDistValue = requireElement<HTMLOutputElement>('val-planet-dist');
+    this.planetRadiusInput = requireElement<HTMLInputElement>('input-planet-radius');
+    this.planetRadiusValue = requireElement<HTMLOutputElement>('val-planet-radius');
 
     this.telFps = requireElement('tel-fps');
     this.telFrameMs = requireElement('tel-frame-ms');
@@ -104,9 +140,41 @@ export class ControlPanelView {
     this.filterNearestBtn.addEventListener('click', () => setFilter('nearest'));
     this.filterLinearBtn.addEventListener('click', () => setFilter('linear'));
 
-    this.toggleGridBtn.addEventListener('click', () => {
-      const currentlyOn = this.toggleGridBtn.getAttribute('aria-pressed') === 'true';
-      callbacks.onParamsChange({ showGrid: !currentlyOn });
+    const setAA = (mode: AAMode): void => {
+      callbacks.onParamsChange({ aaMode: mode });
+    };
+    this.aaOffBtn.addEventListener('click', () => setAA('off'));
+    this.aaFxaaBtn.addEventListener('click', () => setAA('fxaa'));
+    this.aa2xBtn.addEventListener('click', () => setAA('ssaa2x'));
+    this.aa4xBtn.addEventListener('click', () => setAA('ssaa4x'));
+
+    const setGrid = (mode: GridMode): void => {
+      callbacks.onParamsChange({ gridMode: mode });
+    };
+    this.gridOffBtn.addEventListener('click', () => setGrid('off'));
+    this.gridCageBtn.addEventListener('click', () => setGrid('cage'));
+    this.gridCubeBtn.addEventListener('click', () => setGrid('cubemap'));
+
+    this.toggleStarsBtn.addEventListener('click', () => {
+      const on = this.toggleStarsBtn.getAttribute('aria-pressed') === 'true';
+      callbacks.onParamsChange({ showStars: !on });
+    });
+
+    this.togglePlanetBtn.addEventListener('click', () => {
+      const on = this.togglePlanetBtn.getAttribute('aria-pressed') === 'true';
+      callbacks.onParamsChange({ planetVisible: !on });
+    });
+
+    this.planetAngleInput.addEventListener('input', () => {
+      callbacks.onParamsChange({ planetAngleDeg: Number(this.planetAngleInput.value) });
+    });
+
+    this.planetDistInput.addEventListener('input', () => {
+      callbacks.onParamsChange({ planetDistance: Number(this.planetDistInput.value) });
+    });
+
+    this.planetRadiusInput.addEventListener('input', () => {
+      callbacks.onParamsChange({ planetRadius: Number(this.planetRadiusInput.value) });
     });
 
     this.togglePanelBtn.addEventListener('click', () => {
@@ -135,12 +203,45 @@ export class ControlPanelView {
     this.maxResInput.value = String(params.maxResolution);
     this.maxResValue.textContent = `${params.maxResolution} px`;
 
-    this.filterNearestBtn.classList.toggle('is-active', params.filterMode === 'nearest');
-    this.filterLinearBtn.classList.toggle('is-active', params.filterMode === 'linear');
+    // FXAA 選択時は Linear サンプラーを強制するため、Filter ボタンをロック表示にする
+    const fxaaActive = params.aaMode === 'fxaa';
+    this.filterNearestBtn.disabled = fxaaActive;
+    this.filterLinearBtn.disabled = fxaaActive;
+    this.filterNearestBtn.classList.toggle(
+      'is-active',
+      !fxaaActive && params.filterMode === 'nearest',
+    );
+    this.filterLinearBtn.classList.toggle(
+      'is-active',
+      fxaaActive || params.filterMode === 'linear',
+    );
 
-    this.toggleGridBtn.classList.toggle('is-active', params.showGrid);
-    this.toggleGridBtn.setAttribute('aria-pressed', String(params.showGrid));
-    this.toggleGridBtn.textContent = params.showGrid ? 'ON' : 'OFF';
+    this.aaOffBtn.classList.toggle('is-active', params.aaMode === 'off');
+    this.aaFxaaBtn.classList.toggle('is-active', params.aaMode === 'fxaa');
+    this.aa2xBtn.classList.toggle('is-active', params.aaMode === 'ssaa2x');
+    this.aa4xBtn.classList.toggle('is-active', params.aaMode === 'ssaa4x');
+
+    this.gridOffBtn.classList.toggle('is-active', params.gridMode === 'off');
+    this.gridCageBtn.classList.toggle('is-active', params.gridMode === 'cage');
+    this.gridCubeBtn.classList.toggle('is-active', params.gridMode === 'cubemap');
+
+    this.toggleStarsBtn.classList.toggle('is-active', params.showStars);
+    this.toggleStarsBtn.setAttribute('aria-pressed', String(params.showStars));
+    this.toggleStarsBtn.textContent = params.showStars ? 'ON' : 'OFF';
+
+    this.togglePlanetBtn.classList.toggle('is-active', params.planetVisible);
+    this.togglePlanetBtn.setAttribute('aria-pressed', String(params.planetVisible));
+    this.togglePlanetBtn.textContent = params.planetVisible ? 'ON' : 'OFF';
+    this.planetControlsEl.classList.toggle('is-disabled', !params.planetVisible);
+
+    this.planetAngleInput.value = String(params.planetAngleDeg);
+    this.planetAngleValue.textContent = `${Math.round(params.planetAngleDeg)}°`;
+
+    this.planetDistInput.value = params.planetDistance.toFixed(1);
+    this.planetDistValue.textContent = `${params.planetDistance.toFixed(1)} r_s`;
+
+    this.planetRadiusInput.value = params.planetRadius.toFixed(2);
+    this.planetRadiusValue.textContent = `${params.planetRadius.toFixed(2)} r_s`;
 
     this.panelEl.classList.toggle('is-hidden', !params.panelVisible);
     this.showPanelBtn.classList.toggle('is-hidden', params.panelVisible);

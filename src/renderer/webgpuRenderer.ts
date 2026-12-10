@@ -24,9 +24,11 @@ import {
   type OffscreenSize,
 } from '../state/appState';
 import {
+  BLIT_PARAMS_BYTE_SIZE,
   ORBIT_HEADER_BYTE_SIZE,
   RENDER_PARAMS_BYTE_SIZE,
   TABLE_PARAMS_BYTE_SIZE,
+  writeBlitUniforms,
   writeRenderUniforms,
   writeTableUniforms,
 } from './uniformLayout';
@@ -60,6 +62,7 @@ export class WebGPURenderer {
 
   private readonly tableUniformBuffer: GPUBuffer;
   private readonly renderUniformBuffer: GPUBuffer;
+  private readonly blitUniformBuffer: GPUBuffer;
   private readonly bSamplesBuffer: GPUBuffer;
   private readonly orbitHeadersBuffer: GPUBuffer;
   private readonly uSamplesBuffer: GPUBuffer;
@@ -78,6 +81,7 @@ export class WebGPURenderer {
 
   private readonly tableUniformStaging = new ArrayBuffer(TABLE_PARAMS_BYTE_SIZE);
   private readonly renderUniformStaging = new ArrayBuffer(RENDER_PARAMS_BYTE_SIZE);
+  private readonly blitUniformStaging = new ArrayBuffer(BLIT_PARAMS_BYTE_SIZE);
 
   private orbitTableDirty = true;
   private lastR0 = -1;
@@ -153,6 +157,12 @@ export class WebGPURenderer {
     this.renderUniformBuffer = device.createBuffer({
       label: 'RenderParamsUniform',
       size: RENDER_PARAMS_BYTE_SIZE,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+
+    this.blitUniformBuffer = device.createBuffer({
+      label: 'BlitParamsUniform',
+      size: BLIT_PARAMS_BYTE_SIZE,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
 
@@ -302,6 +312,7 @@ export class WebGPURenderer {
       entries: [
         { binding: 0, resource: this.nearestSampler },
         { binding: 1, resource: this.offscreenView },
+        { binding: 2, resource: { buffer: this.blitUniformBuffer } },
       ],
     });
     this.blitBindGroupLinear = this.device.createBindGroup({
@@ -310,6 +321,7 @@ export class WebGPURenderer {
       entries: [
         { binding: 0, resource: this.linearSampler },
         { binding: 1, resource: this.offscreenView },
+        { binding: 2, resource: { buffer: this.blitUniformBuffer } },
       ],
     });
 
@@ -368,6 +380,8 @@ export class WebGPURenderer {
       camera,
       params,
       aspect,
+      offscreenWidth: targetSize.width,
+      offscreenHeight: targetSize.height,
       rs: RS,
       bMax: this.currentBMax,
       phiMax: PHI_MAX,
@@ -375,6 +389,15 @@ export class WebGPURenderer {
       numPhiSamples: NUM_PHI_SAMPLES,
     });
     this.device.queue.writeBuffer(this.renderUniformBuffer, 0, this.renderUniformStaging);
+
+    const enableFxaa = params.aaMode === 'fxaa';
+    writeBlitUniforms(
+      this.blitUniformStaging,
+      targetSize.width,
+      targetSize.height,
+      enableFxaa,
+    );
+    this.device.queue.writeBuffer(this.blitUniformBuffer, 0, this.blitUniformStaging);
 
     // Pass 2: オフスクリーンレイトレーシング描画
     if (this.offscreenView) {
@@ -395,12 +418,12 @@ export class WebGPURenderer {
       rtPass.end();
     }
 
-    // Pass 3: スワップチェーンへ拡大 Blit
+    // Pass 3: スワップチェーンへ拡大 Blit（FXAA 時は必ず Linear サンプラーを使用）
     const swapView = this.context.getCurrentTexture().createView();
-    const blitGroup =
-      params.filterMode === 'nearest'
-        ? this.blitBindGroupNearest
-        : this.blitBindGroupLinear;
+    const useNearest = !enableFxaa && params.filterMode === 'nearest';
+    const blitGroup = useNearest
+      ? this.blitBindGroupNearest
+      : this.blitBindGroupLinear;
 
     if (blitGroup) {
       const blitPass = encoder.beginRenderPass({
@@ -436,6 +459,7 @@ export class WebGPURenderer {
     }
     this.tableUniformBuffer.destroy();
     this.renderUniformBuffer.destroy();
+    this.blitUniformBuffer.destroy();
     this.bSamplesBuffer.destroy();
     this.orbitHeadersBuffer.destroy();
     this.uSamplesBuffer.destroy();

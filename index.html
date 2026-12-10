@@ -85,20 +85,72 @@
           <div class="control-row">
             <span class="control-label">SCALE FILTER</span>
             <div class="segmented" role="group" aria-label="拡大フィルタ">
-              <button id="btn-filter-nearest" type="button" class="seg-btn is-active" data-filter="nearest">
+              <button id="btn-filter-nearest" type="button" class="seg-btn is-active">
                 NEAREST
               </button>
-              <button id="btn-filter-linear" type="button" class="seg-btn" data-filter="linear">
+              <button id="btn-filter-linear" type="button" class="seg-btn">
                 LINEAR
               </button>
             </div>
           </div>
 
           <div class="control-row">
-            <span class="control-label">CELESTIAL GRID</span>
-            <button id="btn-toggle-grid" type="button" class="toggle-btn is-active" aria-pressed="true">
+            <span class="control-label">ANTI-ALIAS</span>
+            <div class="segmented" role="group" aria-label="アンチエイリアシング">
+              <button id="btn-aa-off" type="button" class="seg-btn">OFF</button>
+              <button id="btn-aa-fxaa" type="button" class="seg-btn is-active">FXAA</button>
+              <button id="btn-aa-2x" type="button" class="seg-btn">2X</button>
+              <button id="btn-aa-4x" type="button" class="seg-btn">4X</button>
+            </div>
+          </div>
+
+          <div class="control-row">
+            <span class="control-label">LENS FRAME</span>
+            <div class="segmented" role="group" aria-label="重力レンズ枠">
+              <button id="btn-grid-off" type="button" class="seg-btn">OFF</button>
+              <button id="btn-grid-cage" type="button" class="seg-btn is-active">CAGE</button>
+              <button id="btn-grid-cube" type="button" class="seg-btn">CUBE</button>
+            </div>
+          </div>
+
+          <div class="control-row">
+            <span class="control-label">STARFIELD</span>
+            <button id="btn-toggle-stars" type="button" class="toggle-btn is-active" aria-pressed="true">
               ON
             </button>
+          </div>
+
+          <div class="panel-section-divider">
+            <span class="panel-title">PLANET // PROBE</span>
+            <button id="btn-toggle-planet" type="button" class="toggle-btn is-active" aria-pressed="true">
+              ON
+            </button>
+          </div>
+
+          <div id="planet-controls" class="planet-controls">
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="input-planet-angle">ORBIT ANGLE</label>
+                <output id="val-planet-angle" class="mono-value">155°</output>
+              </div>
+              <input id="input-planet-angle" type="range" min="-180" max="180" step="1" value="155" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="input-planet-dist">ORBIT DIST</label>
+                <output id="val-planet-dist" class="mono-value">10.5 r_s</output>
+              </div>
+              <input id="input-planet-dist" type="range" min="4.0" max="20.0" step="0.5" value="10.5" />
+            </div>
+
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="input-planet-radius">RADIUS</label>
+                <output id="val-planet-radius" class="mono-value">1.10 r_s</output>
+              </div>
+              <input id="input-planet-radius" type="range" min="0.4" max="2.5" step="0.05" value="1.1" />
+            </div>
           </div>
 
           <p class="panel-hint">DRAG: ORBIT · SCROLL: r₀ ZOOM · R: RESET · H: HUD</p>

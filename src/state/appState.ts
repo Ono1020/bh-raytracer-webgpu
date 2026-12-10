@@ -4,6 +4,8 @@
  */
 
 export type FilterMode = 'nearest' | 'linear';
+export type GridMode = 'off' | 'cage' | 'cubemap';
+export type AAMode = 'off' | 'fxaa' | 'ssaa2x' | 'ssaa4x';
 
 export interface AppParams {
   fovDeg: number;
@@ -11,7 +13,13 @@ export interface AppParams {
   diskOuterR: number;
   maxResolution: number;
   filterMode: FilterMode;
-  showGrid: boolean;
+  gridMode: GridMode;
+  showStars: boolean;
+  aaMode: AAMode;
+  planetVisible: boolean;
+  planetAngleDeg: number;
+  planetDistance: number;
+  planetRadius: number;
   panelVisible: boolean;
 }
 
@@ -26,6 +34,9 @@ export const PARAM_LIMITS = {
   diskOuterR: { min: 4.0, max: 20.0, default: 8.0 },
   diskMinGap: 0.5,
   maxResolution: { min: 128, max: 1024, default: 320 },
+  planetAngleDeg: { min: -180, max: 180, default: 155 },
+  planetDistance: { min: 4.0, max: 20.0, default: 10.5 },
+  planetRadius: { min: 0.4, max: 2.5, default: 1.1 },
 } as const;
 
 export function createDefaultAppParams(): AppParams {
@@ -35,7 +46,13 @@ export function createDefaultAppParams(): AppParams {
     diskOuterR: PARAM_LIMITS.diskOuterR.default,
     maxResolution: PARAM_LIMITS.maxResolution.default,
     filterMode: 'nearest',
-    showGrid: true,
+    gridMode: 'cage',
+    showStars: true,
+    aaMode: 'fxaa',
+    planetVisible: true,
+    planetAngleDeg: PARAM_LIMITS.planetAngleDeg.default,
+    planetDistance: PARAM_LIMITS.planetDistance.default,
+    planetRadius: PARAM_LIMITS.planetRadius.default,
     panelVisible: true,
   };
 }
@@ -87,13 +104,42 @@ export function clampAppParams(
     }
   }
 
+  const planetAngleDeg = clamp(
+    raw.planetAngleDeg,
+    PARAM_LIMITS.planetAngleDeg.min,
+    PARAM_LIMITS.planetAngleDeg.max,
+  );
+  const planetDistance = clamp(
+    raw.planetDistance,
+    PARAM_LIMITS.planetDistance.min,
+    PARAM_LIMITS.planetDistance.max,
+  );
+  const planetRadius = clamp(
+    raw.planetRadius,
+    PARAM_LIMITS.planetRadius.min,
+    PARAM_LIMITS.planetRadius.max,
+  );
+
   return {
     ...raw,
     fovDeg,
     diskInnerR,
     diskOuterR,
     maxResolution,
+    planetAngleDeg,
+    planetDistance,
+    planetRadius,
   };
+}
+
+/**
+ * Z-up 右手座標系における簡易惑星の 3D 中心座標を算出する。
+ * 赤道面 (z = 0) の降着円盤に埋もれないよう、距離に応じたわずかな z オフセットを持たせる。
+ */
+export function computePlanetCenter(params: AppParams): [number, number, number] {
+  const rad = (params.planetAngleDeg * Math.PI) / 180;
+  const d = params.planetDistance;
+  return [d * Math.cos(rad), d * Math.sin(rad), d * 0.14];
 }
 
 /**
